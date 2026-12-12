@@ -207,7 +207,7 @@ board's, so this RFC stays a Draft until it passes there. What was decided in th
     sizes, at most 16 levels deep.
   - **The platform:** `src/platform.rs` builds the platform from it: RAM, reservations, timer, console UART and its
     interrupt, PLIC or AIA, virtio-mmio devices, an ECAM PCIe host, ISA extensions, DMA coherence.
-  - **Fixtures:** host tests run it on QEMU's trees (PLIC and AIA) and on the K3's, built from SpacemiT's sources
+  - **Fixtures:** host tests run it on QEMU's trees (PLIC and AIA) and on the tree the K3's firmware passes (§8)
     (`lantern-boot/testdata/`). Every truncation and a scatter of corrupted bytes is an error, never a panic.
 - **Until the tree is read, boot prints through the SBI console**, so even a tree it can't use is reported.
 - **The kernel became a static position-independent executable**, not one linked high and mapped.
