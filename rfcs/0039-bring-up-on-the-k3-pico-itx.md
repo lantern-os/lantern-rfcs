@@ -139,7 +139,8 @@ RFC, once there's a way to test it.
 ### 6. Firmware
 
 The board boots its vendor firmware (U-Boot SPL with SpacemiT's DDR setup, OpenSBI, then U-Boot's UEFI) from its own
-storage. U-Boot runs `\EFI\BOOT\BOOTRISCV64.EFI` from the NVMe drive's EFI partition, exactly as EDK2 does in QEMU. **Decided:**
+storage. U-Boot runs `\EFI\BOOT\BOOTRISCV64.EFI` from the NVMe drive's EFI partition, as EDK2 does in QEMU, though it needs two
+settings to look there (see "Progress: on the board"). **Decided:**
 bring-up keeps the vendor firmware. Building it from SpacemiT's sources belongs with secure and measured boot, stream B,
 and nothing here writes the board's eFuses.
 
@@ -263,11 +264,54 @@ board's, so this RFC stays a Draft until it passes there. What was decided in th
   - **`scripts/any-hart.sh`:** boots until the firmware picks a hart other than 0, under each controller, and checks
     interrupts reach it.
 
+## Progress: on the board
+
+The board arrived on 2026-12-10. As of 2026-12-13:
+
+- **Pre-flight (§8) is done.**
+  - **Linux and the tree:** the vendor Linux (Bianbu 4.0.9) boots from the UFS, and the firmware's tree is the K3
+    fixture.
+  - **eFuses:** read, never written. Secure boot is off: the boot ROM accepts an FSBL whose keys and signatures are
+    zeroed, and still refuses one whose checksum is wrong.
+  - **Recovery:** USB download was rehearsed. The whole SPI flash was backed up, written back partition by partition,
+    and the board booted from it unchanged.
+- **How U-Boot reaches LanternOS (§6).**
+  - **The problem:** SpacemiT's U-Boot doesn't search for `\EFI\BOOT\BOOTRISCV64.EFI` as EDK2 does. It boots the first
+    disk holding a partition named `bootfs`, the UFS first, so it always chooses the vendor Linux.
+  - **The settings file:** it does read extra settings from `env_k3.txt` on that partition. Bring-up adds two there.
+    `lantern_try` runs `bootefi` on LanternOS's loader, passing the firmware's tree, and `bootcmd` runs `lantern_try`
+    before the normal boot.
+  - **The switch:** during bring-up, the loader comes from a USB stick, and LanternOS's disk is still the NVMe. With
+    the stick in, the board starts LanternOS; without it, Linux. This way the board never gets stuck in LanternOS.
+  - **What this changes:** no firmware is changed, and the vendor's own settings mechanism is used. For the exit
+    criterion the loader comes from the NVMe's EFI partition, by the same two settings.
+- **The firmware brings PCIe up only if it uses PCIe.** U-Boot trains port A's link only when one of its commands needs
+  the bus, so `lantern_try` runs `nvme scan` first. Without it, LanternOS finds the link down.
+- **The DesignWare host (§4).** **Decided: boot drives it, not a separate program,** as it already drives QEMU's ECAM
+  host.
+  - **Why boot:** boot doesn't train the link, which is the large part (PHYs, clocks, resets, equalisation). It uses
+    the link the firmware left up, and a host whose link is down has no disk. That leaves a few register writes, in
+    `lantern-boot/src/designware.rs`.
+  - **What boot writes:**
+    - the root port's bus numbers (one device below it), its command register (memory decoding and bus mastering),
+      and its memory window;
+    - two outbound regions of the address-translation unit, as U-Boot uses them: region 1 for configuration
+      requests to the device, and region 0 for the NVMe controller's registers alone.
+  - **Interrupts:** the K3's tree routes no INTx through an `interrupt-map`, so the NVMe driver polls.
+  - **The IOMMU:** boot leaves it as the firmware does. U-Boot's own NVMe DMA works in that state.
+  - **Hosts:** the platform records every enabled `spacemit,k1-pcie` host, four on this board. They're tried in the
+    tree's order, port A (the M.2 slot) first, and the first NVMe controller found is the disk. A host whose link is
+    down says so on the console.
+  - **Result on the board:** the kernel found the NVMe through port A, every driver and service started, and the shell
+    gave its prompt.
+- **The boot hart and memory map:** U-Boot's UEFI gives a memory map LanternOS boots with. LanternOS ran on hart 0;
+  whether that came from `RISCV_EFI_BOOT_PROTOCOL` isn't yet known.
+
 **Still to do on the board:**
 
-- the pre-flight steps (§8);
-- the DesignWare host's set-up;
-- whether U-Boot's UEFI there gives the boot protocol and a usable memory map;
+- a two-way serial console, so commands can be typed: the console adapter in use receives only, and LanternOS has no
+  USB keyboard driver;
+- reading and writing the disk on the board, by a command;
 - the exit criterion.
 
 **Found along the way, recorded for later.** Programs' fixed virtual addresses can collide with the kernel's identity
@@ -292,8 +336,9 @@ mappings out of programs' half of the address space is future work.
 - **The kernel's memory set-up reads more of the device tree:** reserved regions, and RAM anywhere.
 - **The NVMe driver is user space,** confined like the block driver, and not in the TCB. As built, boot configures the
   PCIe host itself, as it already scans the virtio slots: it reads configuration space and writes one function's BAR0 and
-  command register, a few dozen lines, in the TCB. A DesignWare host's link and translation-unit set-up, the K3's, is
-  larger; where it goes is decided on the board.
+  command register, a few dozen lines, in the TCB. On the K3, boot also drives the DesignWare host: the root port's bus
+  numbers, command register and memory window, and two translation regions, about a hundred lines. It trains no link,
+  which keeps the larger part, PHYs, clocks and resets, in the firmware, which is trusted already.
 - **The kernel changes are covered:** RFC-0037's Kani harnesses still build, and any kernel path whose shape changes gets
   its harness updated.
 
@@ -322,7 +367,8 @@ None. Hardware runs record the board's firmware versions and device tree, not pe
 
 - **Whether U-Boot's UEFI on this board implements `RISCV_EFI_BOOT_PROTOCOL`.** If not, the boot hart comes from
   `/chosen/boot-hartid`.
-- **Whether the firmware brings up the PCIe link before LanternOS runs.** It affects how much the host driver does.
+- ~~**Whether the firmware brings up the PCIe link before LanternOS runs.**~~ Answered on the board: only if U-Boot
+  used the bus, so its settings run `nvme scan` first.
 - **Which K3 PCIe ports the IOMMU really covers.** The datasheet says A, B and E; the device tree maps A, B and C. Stream
   D's RFC tests it on the board.
 
