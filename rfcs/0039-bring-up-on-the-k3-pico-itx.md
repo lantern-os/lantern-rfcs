@@ -1,12 +1,12 @@
 ---
 rfc: 0039
 title: Bring-up on the Banana Pi K3 Pico-ITX
-status: Draft
+status: Accepted
 authors: ["TheNewAutonomy"]
 stewards: ["boot", "hal", "kernel"]
 domains: ["boot", "hal", "kernel", "abi"]
 created: 2026-11-22
-updated: 2026-11-22
+updated: 2026-12-19
 supersedes: []
 superseded_by: null
 tracking_issue: null
@@ -14,7 +14,10 @@ tracking_issue: null
 
 # RFC-0039: Bring-up on the Banana Pi K3 Pico-ITX
 
-> **Draft. Direction agreed 2026-11-22:**
+> **Accepted 2026-12-19, implemented and recorded in [ADR-0044](../adr/0044-bring-up-on-the-k3-pico-itx.md).** The exit
+> criterion passed on the board; what changed in the work is in the two "Progress" sections.
+>
+> **Direction agreed 2026-11-22:**
 > - DMA buffers are mapped uncached (`Svpbmt`), not managed by cache maintenance.
 > - Bring-up stays single-hart, booting on whichever hart the firmware chooses.
 > - The board keeps its vendor firmware; building firmware from source belongs with secure boot (stream B).
@@ -201,7 +204,7 @@ QEMU, saying why.
 ## Progress: the QEMU half
 
 Everything in "Before the board arrives" is built and passes under QEMU, as of 2026-11-23. The exit criterion is the
-board's, so this RFC stays a Draft until it passes there. What was decided in the work:
+board's. What was decided in the work:
 
 - **Reading the machine (§1).**
   - **The device tree reader:** `lantern-boot/src/fdt.rs` is a general but bounded reader: paths, phandles, cell
@@ -266,7 +269,7 @@ board's, so this RFC stays a Draft until it passes there. What was decided in th
 
 ## Progress: on the board
 
-The board arrived on 2026-12-10. As of 2026-12-13:
+The board arrived on 2026-12-10, and the exit criterion passed on 2026-12-19:
 
 - **Pre-flight (§8) is done.**
   - **Linux and the tree:** the vendor Linux (Bianbu 4.0.9) boots from the UFS, and the firmware's tree is the K3
@@ -307,12 +310,23 @@ The board arrived on 2026-12-10. As of 2026-12-13:
 - **The boot hart and memory map:** U-Boot's UEFI gives a memory map LanternOS boots with. LanternOS ran on hart 0;
   whether that came from `RISCV_EFI_BOOT_PROTOCOL` isn't yet known.
 
-**Still to do on the board:**
+- **Typing at the console (2026-12-19).** With a two-way 3.3 V adapter, the shell printed but ignored every key. An
+  XScale-style UART raises no interrupt unless its modem-control register's OUT2 bit is set; the firmware polls, and
+  QEMU's ns16550a ignores the bit, so nothing had shown it. The shell now sets it on such a UART.
+- **RFC-0032's proof passes on the board (2026-12-19),** driven by `scripts/board-run.sh`: a grant decided "always" at
+  the console, an app run, and a file written to the NVMe; after a power cycle, the app ran without asking and the file
+  read back. First with the loader and boot image from the USB stick, then with everything of LanternOS's from the NVMe
+  and no stick.
+- **The tier (§7):** the system image states it, with the three software-only limits, and `board-run.sh` checks for it,
+  on the board and in QEMU. LanternOS drives no IOMMU, trusted entropy source or root of
+  trust, so the statement is the same on every machine until a Phase 4 stream changes that.
 
-- a two-way serial console, so commands can be typed: the console adapter in use receives only, and LanternOS has no
-  USB keyboard driver;
-- reading and writing the disk on the board, by a command;
-- the exit criterion.
+- **What still comes from the UFS.** LanternOS's loader, boot image and data are all on the NVMe, but U-Boot reads its
+  settings, and the device tree it passes on, from the vendor Linux's boot partition. The exit criterion's "with nothing
+  else" holds for LanternOS's own parts, not for these two, which are the vendor firmware's set-up.
+- **The switch, reversed.** `lantern_try` now starts LanternOS from the NVMe, unless a stick holding the loader is in,
+  which is meant to start Linux instead. Starting Linux that way hasn't been tried yet.
+- **QEMU:** every suite passes under the PLIC and under AIA with `Svpbmt`, four harts and an NVMe disk.
 
 **Found along the way, recorded for later.** Programs' fixed virtual addresses can collide with the kernel's identity
 mappings, which sit at physical addresses. On the K3 they can't (its RAM and devices are far above programs' layouts),
@@ -374,4 +388,4 @@ None. Hardware runs record the board's firmware versions and device tree, not pe
 
 ## Resulting ADRs
 
-To be written when this RFC is accepted.
+[ADR-0044](../adr/0044-bring-up-on-the-k3-pico-itx.md).
