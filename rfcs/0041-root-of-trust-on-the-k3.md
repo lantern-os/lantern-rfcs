@@ -211,8 +211,8 @@ Each gate gets a rehearsal, a recovery plan, and a decision recorded in its own 
    CDPKH key, is *(to check)* with SpacemiT's documentation before this gate.
 
 **The monotonic counter** that stream C needs is chosen by stream C's RFC. The candidates, in order:
-- NVMe RPMB, if the drive has it;
-- UFS RPMB, which needs a UFS driver;
+- UFS RPMB, which needs a UFS driver (the board's NVMe drive has no RPMB: see "Progress");
+- a replacement NVMe drive that has RPMB, or a secure element on the header;
 - eFuse bank 5, only as a security epoch, since it can step 224 times.
 
 ### Proposed change to Phase 4's hardware tier
@@ -315,13 +315,15 @@ source. The inventory never records key banks' contents, and the RFC's records l
 
 ## Unresolved questions
 
-The inventory (step 1) answers:
-- Can S-mode read banks 1–6? Can it program the IOPMP? Can a checker block the application cores from the fuse window
-  until reset?
-- Does the RNG have a raw noise mode?
-- Are the real-time cores running, and does anything need them?
-- Does the NVMe drive support RPMB?
-- Is the HUK burned?
+Left open by the inventory (see "Progress"):
+- **Can S-mode write the IOPMP,** and can a checker block the application cores from the fuse window until reset? The
+  checkers are unlocked and readable; the next probe writes a disabled one and reads it back.
+- **Does the RNG have a raw noise mode?** It is idle at start: the next probe enables it, as SpacemiT's driver does, and
+  then tries the raw path.
+- **Are the real-time cores running, and does anything need them?** Their memory is PMP-protected from S-mode, so this
+  needs another way: their reset and clock registers, or a build without ESOS (Part 2, gate 1).
+- **Are banks 1 and 2 blank, or hidden?** They read as zero, but SpacemiT's OP-TEE learns whether the HUK is burned by
+  fingerprinting the key ladder, which suggests the hardware hides them.
 
 Before Part 2:
 - **How the boot ROM hashes the root key** for ROTPKH: from SpacemiT's tools or documentation, and checked against the
@@ -333,6 +335,28 @@ Before Part 2:
 - An enclave on top of Part 2;
 - attestation to other devices, through RFC-0035's identities;
 - keyed audit and policy logs (stream C) once the counter exists.
+
+## Progress: the inventory on the board
+
+Step 1 ran on the K3 Pico-ITX on 2026-12-21, from the NVMe, writing nothing but one NVMe `IDENTIFY`:
+
+- **The NVMe drive** (a Samsung 960 EVO) has no RPMB: `RPMBS` is 0. The counter needs another home (Part 2).
+- **The IOPMP checkers** at `0xf080_0000`–`0xf087_0000` are readable from S-mode. All are off and unlocked: no entry,
+  memory-domain or configuration lock. Each has 64 entries at `0xa000`, the layout SpacemiT's OP-TEE expects. HSDMA's
+  wasn't reached.
+- **The eFuse** is readable from S-mode:
+  - the secure-boot bit is clear;
+  - the life cycle is CM, nothing burned, and no bank is write-locked;
+  - banks 3, 4, 5 and 8–11 are blank;
+  - banks 1 and 2 read as zero (possibly hidden, see "Unresolved questions");
+  - bank 7, manufacturing data, matches what Linux read.
+- **The RNG** is idle: every register reads zero. It doesn't hang.
+- **The real-time cores' memory** (`0x1_0020_0000`) faults when read: the firmware's PMP keeps it from S-mode.
+
+So:
+- Part 1's fence looks buildable.
+- Part 2's gates start from a blank chip: nothing a vendor burned constrains them.
+- The counter is the open problem.
 
 ## Resulting ADRs
 
