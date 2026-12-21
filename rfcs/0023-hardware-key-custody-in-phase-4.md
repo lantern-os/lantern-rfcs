@@ -58,13 +58,13 @@ done, or explicitly moved by another RFC. Any later RFC that takes on a software
 | Policy store | Unkeyed log; erasing restores revocations | A keyed log and a monotonic counter | ADR-0027 |
 | Audit log | Tamper-evident only against partial edits (RFC-0024 proposal) | Hardware-held signing and a monotonic counter | RFC-0024 |
 | Remembered decisions | An unkeyed log on flash: someone who can write it can plant an "always" | Keyed, rollback-resistant storage for a person's decisions | RFC-0026 |
-| DMA | No IOMMU on QEMU `virt`: the block driver can reach all memory | An IOMMU that confines each driver to its own buffers | RFC-0031 |
+| DMA | **Done for the disk on PCIe (RFC-0040):** on the K3, and QEMU with an IOMMU, the NVMe controller reaches only its driver's DMA memory. Still open: devices no IOMMU covers (QEMU's virtio-mmio ones; the K3's UFS, USB and gigabit Ethernet, which LanternOS doesn't drive) | An IOMMU window for each further DMA device LanternOS drives | RFC-0031, RFC-0040 |
 | Store on disk | Someone who can write the disk can put back an older store image that still verifies | A monotonic counter the image is bound to | RFC-0031 |
 | Boot chain | The firmware runs whatever loader the disk holds, and the loader whatever boot image | Secure boot for the loader, and the loader verifying the image, with keys a person controls | RFC-0032 |
 | Audit retention | Retired history is exported first, sealed, to the disk's archive (RFC-0038), and any loss is recorded; sector headers, `RETIRED` and `EXPORTED` records, and the archive are unsigned, so someone with the disk can forge or roll them back | Signed headers, retirements and exports, and the archive bound to the device | RFC-0025, RFC-0038 |
 | Trusted publishers | Demo keys compiled in | A root of trust for what the system trusts | RFC-0020 |
 | Boot | No measured boot | Measured boot and attestation | System threat T7 |
-| Driver isolation | Flash only, because there's no IOMMU | IOMMU-confined drivers, so DMA devices can be confined | ADR-0027 |
+| Driver isolation | The NVMe driver is confined, device included, where an IOMMU covers it (RFC-0040); other DMA drivers aren't | The same for every DMA driver | ADR-0027, ADR-0045 |
 | Minimum hardware | Open question | A decision on what's required | `lantern-boot/STATUS.md` |
 | Wallet root | The wallet's root, every pairwise identity's secret, is sealed under a demo keystore key on the disk: whoever has the disk has every identity | The root in hardware, never leaving it; recovery that isn't a backdoor | RFC-0035 |
 | Entropy | Randomness comes from QEMU's virtio-rng, which the host controls | A hardware generator the system trusts, behind the same protocol | RFC-0035 |
