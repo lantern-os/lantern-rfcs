@@ -316,10 +316,11 @@ source. The inventory never records key banks' contents, and the RFC's records l
 ## Unresolved questions
 
 Left open by the inventory (see "Progress"):
-- **Can S-mode write the IOPMP,** and can a checker block the application cores from the fuse window until reset? The
-  checkers are unlocked and readable; the next probe writes a disabled one and reads it back.
-- **Does the RNG have a raw noise mode?** It is idle at start: the next probe enables it, as SpacemiT's driver does, and
-  then tries the raw path.
+- **Can a checker block the application cores from the fuse window until reset?** S-mode can program the checkers (see
+  "Progress"); whether M2F filters the cores' own accesses is untested. Enabling it can't be undone until reset, and could
+  lock boot out of the checkers themselves, so it waits for Part 2's gate 3.
+- **What seeds the RNG?** Its raw path isn't reachable from S-mode (see "Progress"). Step 2's mixing doesn't depend on the
+  answer.
 - **Are the real-time cores running, and does anything need them?** Their memory is PMP-protected from S-mode, so this
   needs another way: their reset and clock registers, or a build without ESOS (Part 2, gate 1).
 - **Are banks 1 and 2 blank, or hidden?** They read as zero, but SpacemiT's OP-TEE learns whether the HUK is burned by
@@ -353,8 +354,22 @@ Step 1 ran on the K3 Pico-ITX on 2026-12-21, from the NVMe, writing nothing but 
 - **The RNG** is idle: every register reads zero. It doesn't hang.
 - **The real-time cores' memory** (`0x1_0020_0000`) faults when read: the firmware's PMP keeps it from S-mode.
 
+The second probe, the same day, made only writes a reset undoes:
+
+- **S-mode can program the IOPMP.** On INT1 (the UFS, USB, SD and Ethernet path) and INT3, both off, entry 0's address
+  register took `0x0123_4560` as `0x0123_4400`, and restored. Entries have 4 KiB granularity.
+- **The RNG runs, slowly, and only one way.**
+  - With its clock on (OP-TEE's values) and started as SpacemiT's driver does, it reports valid output.
+  - Over 4,096 reads: 50.4% of bits set and 251 of 256 low bytes seen. But 3,012 reads repeated the word before, in runs up
+    to 232: a fresh word appears about one read in four, so the driver must wait for each.
+  - Setting `TRNG_LDO_PU` and `TRNG_REG_SEL` has no effect: `TRNG_CTRL` still reads 0. The raw path isn't reachable from
+    S-mode.
+
+  Step 2 therefore treats it as an unverifiable source: each word is used only once it differs from the last, and it is
+  one input to the mix, never the only one.
+
 So:
-- Part 1's fence looks buildable.
+- Part 1's fence is buildable.
 - Part 2's gates start from a blank chip: nothing a vendor burned constrains them.
 - The counter is the open problem.
 
